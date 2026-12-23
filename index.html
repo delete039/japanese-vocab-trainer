@@ -13,7 +13,7 @@
 <p class="small">上学期第4—25课、下学期第26—38课动词，一次一个。可以按学期分开练，错题本是共用的。，填它的可能形、意志形、命令形、条件形、被动形。假名或带汉字的写法都可以。</p>
 <div class="exq" id="cj-question" lang="ja"></div>
 <div id="cj-forms"></div>
-<div class="actions"><button class="btn primary" id="cj-submit">提交</button><button class="btn" id="cj-skip">跳过 / 显示答案</button><button class="btn" id="cj-next" hidden>下一题</button></div>
+<div class="actions"><button class="btn primary" id="cj-submit">提交</button><button class="btn" id="cj-skip">跳过 / 显示答案</button><button class="btn" id="cj-markcorrect" hidden>标记为正确</button><button class="btn" id="cj-next" hidden>下一题</button></div>
 <div class="feedback" id="cj-feedback"></div></div>
 <div class="card"><h2>动词变形错题本</h2><p class="small">答错的动词会出现在这里，之后全部答对会自动移除。跳过也算错。</p><div id="cj-wronglist"></div><div class="actions"><button class="btn" id="cj-export">导出错题本(md)</button><button class="btn danger" id="cj-clear">清空变形记录</button></div></div></section>
 <section id="records" class="panel"><div class="stats"><div class="stat"><span class="small">累计答题</span><b id="total">0</b></div><div class="stat"><span class="small">累计正确</span><b id="correct">0</b></div><div class="stat"><span class="small">掌握单词</span><b id="mastered">0</b></div></div><div class="card"><div class="tools"><b>单词错误率</b><button class="btn" id="export">导出备份</button><button class="btn" id="import">导入备份</button><input type="file" id="importfile" accept="application/json,.json" hidden><button class="btn" id="reset">清空记录</button></div><div id="recordlist"></div></div><p class="small">学习记录和单词表保存在当前浏览器中。更换设备或浏览器不会自动同步，可以用「导出备份」带走，再在新设备「导入备份」。</p></section>
@@ -147,7 +147,7 @@ function cjConjugateBase(word,kana){
  let r=CJ_ROWS[last];if(!r)return null;
  return[[stem+r[3]+'る',wstem+r[3]+'る'],[stem+r[4]+'う',wstem+r[4]+'う'],[stem+r[3],wstem+r[3]],[stem+r[3]+'ば',wstem+r[3]+'ば'],[stem+r[0]+'れる',wstem+r[0]+'れる']];
 }
-let cjQueue=[],cjCurrent=null,cjAnswered=false,cjRound={done:0,right:0};
+let cjQueue=[],cjCurrent=null,cjAnswered=false,cjRound={done:0,right:0},cjLastMark=null;
 const cjKey=v=>v[1];
 function cjPool(){let lesson=$('cj-lesson').value,sem=$('cj-semester').value;let pool=conjVerbs.filter(v=>(!sem||v[4]===sem)&&(!lesson||v[0]===+lesson));if($('cj-onlyWrong').checked)pool=pool.filter(v=>cjRecords[cjKey(v)]?.wrong>0);return pool}
 function cjNext(){
@@ -157,7 +157,7 @@ function cjNext(){
  cjCurrent=cjQueue.pop();cjAnswered=false;
  $('cj-question').innerHTML=`<span class="word">${esc(cjCurrent[1])}</span> <span class="kana">${esc(cjCurrent[2])}</span> <span class="small">${esc(cjCurrent[3])} · ${cjCurrent[4]}第${cjCurrent[0]}课</span>`;
  let cjAns=cjConjugate(cjCurrent[1],cjCurrent[2]);$('cj-forms').innerHTML=CJ_FORMS.map((f,i)=>`<div class="tools" style="margin:6px 0"><span style="min-width:64px">${f}</span><input class="search cj-input" data-cj="${i}" lang="ja" autocomplete="off" placeholder="${cjAns[i]?'填'+f:'这个词不用填'}" ${cjAns[i]?'':'disabled'}></div>`).join('');
- $('cj-feedback').textContent='';$('cj-submit').disabled=false;$('cj-skip').disabled=false;$('cj-next').hidden=true;
+ $('cj-feedback').textContent='';$('cj-submit').disabled=false;$('cj-skip').disabled=false;$('cj-next').hidden=true;$('cj-markcorrect').hidden=true;cjLastMark=null;
  document.querySelectorAll('.cj-input').forEach((inp,i,all)=>inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();i<all.length-1?all[i+1].focus():cjSubmit()}});
  document.querySelector('.cj-input')?.focus();cjStats();
 }
@@ -167,13 +167,13 @@ function cjGrade(skip){
  let answers=cjConjugate(cjCurrent[1],cjCurrent[2]),inputs=[...document.querySelectorAll('.cj-input')];
  let results=answers.map((a,i)=>{let v=inputs[i].value.trim();return{ok:!a||(!skip&&a.includes(v)),v,ans:a}});
  let allOk=results.every(r=>r.ok),key=cjKey(cjCurrent);
- let rec=cjRecords[key]||{attempts:0,wrong:0};rec.attempts++;
+ let rec=cjRecords[key]||{attempts:0,wrong:0};cjLastMark={key,prevWrong:rec.wrong||0,prevLast:rec.last};rec.attempts++;
  if(allOk){rec.wrong=0;delete rec.last}else{rec.wrong=(rec.wrong||0)+1;rec.last=skip?'未作答（跳过/显示答案）':results.map((r,i)=>r.ok?null:`${CJ_FORMS[i]}你填了「${r.v||'（空）'}」，正确答案「${r.ans?r.ans[0]:'—'}」`).filter(Boolean).join('；')}
  cjRecords[key]=rec;saveCjRecords();
  cjRound.done++;if(allOk)cjRound.right++;
  inputs.forEach((inp,i)=>{inp.disabled=true;inp.style.borderColor=results[i].ok?'var(--green)':'var(--red)'});
  $('cj-feedback').innerHTML=(allOk?'<b style="color:var(--green)">全对 ✓</b>':'<b style="color:var(--red)">有错 ✗</b>')+'<br>'+results.map((r,i)=>r.ans?`${CJ_FORMS[i]}：${r.ok?'✓':'✗'} ${esc(r.ans[0])}${r.ans[1]&&r.ans[1]!==r.ans[0]?'（'+esc(r.ans[1])+'）':''}`:`${CJ_FORMS[i]}：—（不用填）`).join('<br>');
- $('cj-submit').disabled=true;$('cj-skip').disabled=true;$('cj-next').hidden=false;$('cj-next').focus();
+ $('cj-submit').disabled=true;$('cj-skip').disabled=true;$('cj-next').hidden=false;$('cj-markcorrect').hidden=allOk;$('cj-next').focus();
  renderCjWrongList();cjStats();
 }
 const cjSubmit=()=>cjGrade(false);
@@ -185,6 +185,7 @@ function renderCjWrongList(){
 $('cj-submit').onclick=cjSubmit;
 $('cj-skip').onclick=()=>cjGrade(true);
 $('cj-next').onclick=cjNext;
+$('cj-markcorrect').onclick=()=>{if(!cjLastMark)return;let rec=cjRecords[cjLastMark.key];if(rec){rec.wrong=cjLastMark.prevWrong;if(cjLastMark.prevLast)rec.last=cjLastMark.prevLast;else delete rec.last;saveCjRecords()}cjRound.right++;cjLastMark=null;$('cj-markcorrect').hidden=true;$('cj-feedback').innerHTML='<b style="color:var(--green)">已标记为正确 ✓</b><br>'+$('cj-feedback').innerHTML;renderCjWrongList();cjStats()};
 $('cj-onlyWrong').onchange=$('cj-lesson').onchange=$('cj-semester').onchange=()=>{cjQueue=[];cjRound={done:0,right:0};cjNext()};
 $('cj-clear').onclick=()=>{if(confirm('确定清空动词变形的全部记录和错题本吗？')){cjRecords={};saveCjRecords();cjQueue=[];cjRound={done:0,right:0};renderCjWrongList();cjNext()}};
 $('cj-export').onclick=()=>{
